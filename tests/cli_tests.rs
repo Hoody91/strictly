@@ -1,0 +1,250 @@
+use std::io::Write;
+
+use assert_cmd::Command;
+use assert_cmd::cargo::cargo_bin_cmd;
+use predicates::prelude::*;
+use tempfile::NamedTempFile;
+use wiremock::matchers::{method, path};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+fn cardio_cmd() -> Command {
+    cargo_bin_cmd!("cardio")
+}
+
+#[tokio::test]
+async fn test_stdin_support() {
+    let mock_server = MockServer::start().await;
+
+    Mock::given(method("GET"))
+        .and(path("/"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("strict-transport-security", "max-age=31536000"),
+        )
+        .mount(&mock_server)
+        .await;
+
+    cardio_cmd()
+        .arg("-")
+        .write_stdin(format!("{}\n", mock_server.uri()))
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("31536000"));
+}
+
+#[tokio::test]
+async fn test_only_missing_filter() {
+    let mock_server = MockServer::start().await;
+
+    // One URL with HSTS
+    Mock::given(method("GET"))
+        .and(path("/secure"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("strict-transport-security", "max-age=31536000"),
+        )
+        .mount(&mock_server)
+        .await;
+
+    // One URL without HSTS
+    Mock::given(method("GET"))
+        .and(path("/insecure"))
+        .respond_with(ResponseTemplate::new(200))
+        .mount(&mock_server)
+        .await;
+
+    let input = format!(
+        "{}/secure\n{}/insecure\n",
+        mock_server.uri(),
+        mock_server.uri()
+    );
+
+    // Without filter - should show both
+    cardio_cmd()
+        .arg("-")
+        .write_stdin(input.clone())
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("/secure"))
+        .stdout(predicate::str::contains("/insecure"));
+
+    // With --only-missing - should only show insecure
+    cardio_cmd()
+        .arg("-")
+        .arg("--only-missing")
+        .write_stdin(input)
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("/insecure"))
+        .stdout(predicate::str::contains("/secure").not());
+}
+
+#[tokio::test]
+async fn test_only_insecure_filter() {
+    let mock_server = MockServer::start().await;
+
+    // Strong HSTS (2 years)
+    Mock::given(method("GET"))
+        .and(path("/strong"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("strict-transport-security", "max-age=63072000"),
+        )
+        .mount(&mock_server)
+        .await;
+
+    // Weak HSTS (1 day)
+    Mock::given(method("GET"))
+        .and(path("/weak"))
+        .respond_with(
+            ResponseTemplate::new(200).insert_header("strict-transport-security", "max-age=86400"),
+        )
+        .mount(&mock_server)
+        .await;
+
+    // No HSTS
+    Mock::given(method("GET"))
+        .and(path("/none"))
+        .respond_with(ResponseTemplate::new(200))
+        .mount(&mock_server)
+        .await;
+
+    let input = format!(
+        "{}/strong\n{}/weak\n{}/none\n",
+        mock_server.uri(),
+        mock_server.uri(),
+        mock_server.uri()
+    );
+
+    // With --only-insecure - should show weak and none, but not strong
+    cardio_cmd()
+        .arg("-")
+        .arg("--only-insecure")
+        .write_stdin(input)
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("/weak"))
+        .stdout(predicate::str::contains("/none"))
+        .stdout(predicate::str::contains("/strong").not());
+}
+
+#[tokio::test]
+async fn test_custom_min_max_age() {
+    let mock_server = MockServer::start().await;
+
+    // HSTS with 1 week max-age
+    Mock::given(method("GET"))
+        .and(path("/week"))
+        .respond_with(
+            ResponseTemplate::new(200).insert_header("strict-transport-security", "max-age=604800"),
+        )
+        .mount(&mock_server)
+        .await;
+
+    // HSTS with 1 day max-age
+    Mock::given(method("GET"))
+        .and(path("/day"))
+        .respond_with(
+            ResponseTemplate::new(200).insert_header("strict-transport-security", "max-age=86400"),
+        )
+        .mount(&mock_server)
+        .await;
+
+    let input = format!("{}/week\n{}/day\n", mock_server.uri(), mock_server.uri());
+
+    // With custom threshold of 1 week (604800 seconds)
+    // Should only show /day as insecure
+    cardio_cmd()
+        .arg("-")
+        .arg("--only-insecure")
+        .arg("--min-max-age")
+        .arg("604800")
+        .write_stdin(input)
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("/day"))
+        .stdout(predicate::str::contains("/week").not());
+}
+
+#[tokio::test]
+async fn test_file_input() {
+    let mock_server = MockServer::start().await;
+
+    Mock::given(method("GET"))
+        .and(path("/"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("strict-transport-security", "max-age=31536000"),
+        )
+        .mount(&mock_server)
+        .await;
+
+    let mut temp_file = NamedTempFile::new().unwrap();
+    writeln!(temp_file, "{}", mock_server.uri()).unwrap();
+
+    cardio_cmd()
+        .arg(temp_file.path())
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("31536000"));
+}
+
+#[tokio::test]
+async fn test_json_output_format() {
+    let mock_server = MockServer::start().await;
+
+    Mock::given(method("GET"))
+        .and(path("/"))
+        .respond_with(ResponseTemplate::new(200).insert_header(
+            "strict-transport-security",
+            "max-age=31536000; includeSubDomains",
+        ))
+        .mount(&mock_server)
+        .await;
+
+    cardio_cmd()
+        .arg("-")
+        .arg("--format")
+        .arg("json")
+        .write_stdin(format!("{}\n", mock_server.uri()))
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("\"has_hsts\": true"))
+        .stdout(predicate::str::contains("\"max_age\": 31536000"))
+        .stdout(predicate::str::contains("\"include_subdomains\": true"));
+}
+
+#[tokio::test]
+async fn test_csv_output_format() {
+    let mock_server = MockServer::start().await;
+
+    Mock::given(method("GET"))
+        .and(path("/"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("strict-transport-security", "max-age=31536000"),
+        )
+        .mount(&mock_server)
+        .await;
+
+    cardio_cmd()
+        .arg("-")
+        .arg("--format")
+        .arg("csv")
+        .write_stdin(format!("{}\n", mock_server.uri()))
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("url,has_hsts,max_age"));
+}
+
+#[test]
+fn test_help_shows_new_options() {
+    cardio_cmd()
+        .arg("--help")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("--only-missing"))
+        .stdout(predicate::str::contains("--only-insecure"))
+        .stdout(predicate::str::contains("--min-max-age"))
+        .stdout(predicate::str::contains("stdin"));
+}

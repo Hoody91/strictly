@@ -6,14 +6,17 @@ use clap::Parser;
 use tracing::{Level, debug, info};
 use tracing_subscriber::FmtSubscriber;
 
-use cardio::{HstsChecker, OutputFormat, Result, write_results};
+use cardio::{HstsChecker, HstsResult, OutputFormat, Result, write_results};
+
+/// One year in seconds - commonly recommended minimum for HSTS max-age
+const ONE_YEAR_SECS: u64 = 31_536_000;
 
 #[derive(Parser)]
 #[command(name = "cardio")]
 #[command(about = "HSTS (HTTP Strict Transport Security) checker for bulk URL validation")]
 #[command(version)]
 struct Cli {
-    /// Path to file containing URLs (one per line)
+    /// Path to file containing URLs (one per line), or "-" for stdin
     file: PathBuf,
 
     /// Output format
@@ -35,11 +38,26 @@ struct Cli {
     /// Enable verbose output (-v for info, -vv for debug)
     #[arg(short, long, action = clap::ArgAction::Count)]
     verbose: u8,
+
+    /// Only show URLs missing HSTS headers
+    #[arg(long)]
+    only_missing: bool,
+
+    /// Only show URLs with insecure HSTS policies (max-age below threshold)
+    #[arg(long)]
+    only_insecure: bool,
+
+    /// Minimum max-age in seconds to be considered secure (default: 1 year)
+    #[arg(long, default_value_t = ONE_YEAR_SECS)]
+    min_max_age: u64,
 }
 
 fn read_urls(path: &PathBuf) -> Result<Vec<String>> {
-    let file = File::open(path)?;
-    let reader = BufReader::new(file);
+    let reader: Box<dyn BufRead> = if path.as_os_str() == "-" {
+        Box::new(BufReader::new(io::stdin()))
+    } else {
+        Box::new(BufReader::new(File::open(path)?))
+    };
 
     let urls: Vec<String> = reader
         .lines()
@@ -49,6 +67,29 @@ fn read_urls(path: &PathBuf) -> Result<Vec<String>> {
         .collect();
 
     Ok(urls)
+}
+
+fn filter_results(results: Vec<HstsResult>, cli: &Cli) -> Vec<HstsResult> {
+    results
+        .into_iter()
+        .filter(|r| {
+            // If --only-missing, keep only results without HSTS
+            if cli.only_missing && r.has_hsts {
+                return false;
+            }
+
+            // If --only-insecure, keep results that are missing HSTS or have weak max-age
+            if cli.only_insecure {
+                let dominated =
+                    r.has_hsts && r.policy.max_age.is_some_and(|age| age >= cli.min_max_age);
+                if dominated {
+                    return false;
+                }
+            }
+
+            true
+        })
+        .collect()
 }
 
 #[tokio::main]
@@ -70,13 +111,18 @@ async fn main() -> Result<()> {
             .expect("Failed to set tracing subscriber");
     }
 
-    debug!(file = ?cli.file, "Reading URLs from file");
+    let reading_stdin = cli.file.as_os_str() == "-";
+    if reading_stdin {
+        debug!("Reading URLs from stdin");
+    } else {
+        debug!(file = ?cli.file, "Reading URLs from file");
+    }
 
-    // Read URLs from file
+    // Read URLs from file or stdin
     let urls = read_urls(&cli.file)?;
 
     if urls.is_empty() {
-        eprintln!("No URLs found in file");
+        eprintln!("No URLs found in input");
         return Ok(());
     }
 
@@ -105,6 +151,18 @@ async fn main() -> Result<()> {
         errors = error_count,
         "HSTS checks completed"
     );
+
+    // Apply filters
+    let results = filter_results(results, &cli);
+
+    if cli.only_missing || cli.only_insecure {
+        debug!(
+            filtered_count = results.len(),
+            only_missing = cli.only_missing,
+            only_insecure = cli.only_insecure,
+            "Applied filters"
+        );
+    }
 
     // Write output
     let mut writer: Box<dyn Write> = match &cli.output {
