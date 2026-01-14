@@ -3,6 +3,8 @@ use std::io::{self, BufRead, BufReader, Write};
 use std::path::PathBuf;
 
 use clap::Parser;
+use tracing::{Level, debug, info};
+use tracing_subscriber::FmtSubscriber;
 
 use cardio::{HstsChecker, OutputFormat, Result, write_results};
 
@@ -29,6 +31,10 @@ struct Cli {
     /// Write output to file instead of stdout
     #[arg(short, long)]
     output: Option<PathBuf>,
+
+    /// Enable verbose output (-v for info, -vv for debug)
+    #[arg(short, long, action = clap::ArgAction::Count)]
+    verbose: u8,
 }
 
 fn read_urls(path: &PathBuf) -> Result<Vec<String>> {
@@ -49,6 +55,23 @@ fn read_urls(path: &PathBuf) -> Result<Vec<String>> {
 async fn main() -> Result<()> {
     let cli = Cli::parse();
 
+    // Initialize tracing based on verbosity level
+    if cli.verbose > 0 {
+        let level = match cli.verbose {
+            1 => Level::INFO,
+            _ => Level::DEBUG,
+        };
+        let subscriber = FmtSubscriber::builder()
+            .with_max_level(level)
+            .with_target(false)
+            .with_writer(std::io::stderr)
+            .finish();
+        tracing::subscriber::set_global_default(subscriber)
+            .expect("Failed to set tracing subscriber");
+    }
+
+    debug!(file = ?cli.file, "Reading URLs from file");
+
     // Read URLs from file
     let urls = read_urls(&cli.file)?;
 
@@ -56,6 +79,13 @@ async fn main() -> Result<()> {
         eprintln!("No URLs found in file");
         return Ok(());
     }
+
+    info!(
+        count = urls.len(),
+        concurrency = cli.concurrency,
+        timeout = cli.timeout,
+        "Starting HSTS checks"
+    );
 
     eprintln!(
         "Checking {} URLs with concurrency {}...",
@@ -67,9 +97,21 @@ async fn main() -> Result<()> {
     let checker = HstsChecker::new(cli.timeout).expect("Failed to create HTTP client");
     let results = checker.check_urls(urls, cli.concurrency).await;
 
+    let hsts_count = results.iter().filter(|r| r.has_hsts).count();
+    let error_count = results.iter().filter(|r| r.error.is_some()).count();
+    info!(
+        total = results.len(),
+        with_hsts = hsts_count,
+        errors = error_count,
+        "HSTS checks completed"
+    );
+
     // Write output
     let mut writer: Box<dyn Write> = match &cli.output {
-        Some(path) => Box::new(File::create(path)?),
+        Some(path) => {
+            debug!(path = ?path, "Writing results to file");
+            Box::new(File::create(path)?)
+        }
         None => Box::new(io::stdout()),
     };
 

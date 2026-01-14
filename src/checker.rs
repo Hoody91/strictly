@@ -3,6 +3,7 @@ use std::time::Duration;
 use futures::stream::{self, StreamExt};
 use reqwest::Client;
 use serde::Serialize;
+use tracing::{debug, instrument, trace};
 
 use crate::parser::HstsPolicy;
 
@@ -68,23 +69,33 @@ impl HstsChecker {
     }
 
     /// Check a single URL for HSTS header.
+    #[instrument(skip(self), fields(url = %url))]
     pub async fn check_url(&self, url: &str) -> HstsResult {
         let url = normalize_url(url);
+        trace!(normalized_url = %url, "Sending request");
 
         match self.client.get(&url).send().await {
             Ok(response) => {
+                let status = response.status();
+                debug!(status = %status, "Received response");
+
                 if let Some(header_value) = response.headers().get(HSTS_HEADER) {
-                    match header_value.to_str() {
-                        Ok(value) => HstsResult::success(url, value.to_string()),
-                        Err(_) => {
-                            HstsResult::error(url, "Invalid HSTS header encoding".to_string())
-                        }
+                    if let Ok(value) = header_value.to_str() {
+                        debug!(header = %value, "Found HSTS header");
+                        HstsResult::success(url, value.to_string())
+                    } else {
+                        debug!("Invalid HSTS header encoding");
+                        HstsResult::error(url, "Invalid HSTS header encoding".to_string())
                     }
                 } else {
+                    debug!("No HSTS header present");
                     HstsResult::no_hsts(url)
                 }
             }
-            Err(e) => HstsResult::error(url, e.to_string()),
+            Err(e) => {
+                debug!(error = %e, "Request failed");
+                HstsResult::error(url, e.to_string())
+            }
         }
     }
 

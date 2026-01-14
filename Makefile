@@ -9,7 +9,7 @@ format:
 	cargo fmt --all
 
 test:
-	cargo test --tests --all
+	cargo nextest run --all
 
 clean:
 	cargo clean
