@@ -339,3 +339,49 @@ async fn test_rate_limit_short_flag() {
         .success()
         .stderr(predicate::str::contains("rate limit 50.0 req/sec"));
 }
+
+#[tokio::test]
+async fn test_quiet_flag() {
+    let mock_server = MockServer::start().await;
+
+    Mock::given(method("GET"))
+        .and(path("/"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("strict-transport-security", "max-age=31536000"),
+        )
+        .mount(&mock_server)
+        .await;
+
+    // With --quiet, stderr should be empty (no progress messages)
+    cardio_cmd()
+        .arg("-")
+        .arg("--quiet")
+        .write_stdin(format!("{}\n", mock_server.uri()))
+        .assert()
+        .success()
+        .stderr(predicate::str::is_empty());
+}
+
+#[tokio::test]
+async fn test_quiet_short_flag() {
+    let mock_server = MockServer::start().await;
+
+    Mock::given(method("GET"))
+        .and(path("/"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("strict-transport-security", "max-age=31536000"),
+        )
+        .mount(&mock_server)
+        .await;
+
+    // With -q, stderr should be empty
+    cardio_cmd()
+        .arg("-")
+        .arg("-q")
+        .write_stdin(format!("{}\n", mock_server.uri()))
+        .assert()
+        .success()
+        .stderr(predicate::str::is_empty());
+}

@@ -23,6 +23,7 @@ csv = "1"
 futures = "0.3"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+indicatif = "0.17"
 
 [dev-dependencies]
 wiremock = "0.6"

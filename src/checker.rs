@@ -282,9 +282,54 @@ impl HstsChecker {
         concurrency: usize,
         rate_limit: Option<f64>,
     ) -> Vec<HstsResult> {
+        self.check_urls_with_progress(urls, concurrency, rate_limit, |_| {})
+            .await
+    }
+
+    /// Checks multiple URLs concurrently with progress reporting.
+    ///
+    /// Similar to [`check_urls_with_rate_limit`](Self::check_urls_with_rate_limit),
+    /// but calls a callback function after each URL is checked. This is useful
+    /// for updating progress bars or other UI elements.
+    ///
+    /// # Arguments
+    ///
+    /// * `urls` - Vector of URLs to check
+    /// * `concurrency` - Maximum number of concurrent requests
+    /// * `rate_limit` - Optional maximum requests per second
+    /// * `on_progress` - Callback called with each result as it completes
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use cardio::HstsChecker;
+    ///
+    /// #[tokio::main]
+    /// async fn main() {
+    ///     let checker = HstsChecker::new(10).unwrap();
+    ///     let urls = vec!["example.com".to_string(); 10];
+    ///
+    ///     let results = checker
+    ///         .check_urls_with_progress(urls, 5, None, |result| {
+    ///             println!("Checked: {}", result.url);
+    ///         })
+    ///         .await;
+    /// }
+    /// ```
+    pub async fn check_urls_with_progress<F>(
+        &self,
+        urls: Vec<String>,
+        concurrency: usize,
+        rate_limit: Option<f64>,
+        mut on_progress: F,
+    ) -> Vec<HstsResult>
+    where
+        F: FnMut(&HstsResult),
+    {
         let delay = rate_limit.map(|rps| Duration::from_secs_f64(1.0 / rps));
 
-        stream::iter(urls.into_iter().enumerate())
+        let mut results = Vec::with_capacity(urls.len());
+        let mut stream = stream::iter(urls.into_iter().enumerate())
             .map(|(i, url)| async move {
                 if let Some(delay) = delay {
                     // Stagger request starts based on rate limit
@@ -295,9 +340,14 @@ impl HstsChecker {
                 }
                 self.check_url(&url).await
             })
-            .buffer_unordered(concurrency)
-            .collect()
-            .await
+            .buffer_unordered(concurrency);
+
+        while let Some(result) = stream.next().await {
+            on_progress(&result);
+            results.push(result);
+        }
+
+        results
     }
 }
 

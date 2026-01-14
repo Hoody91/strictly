@@ -1,8 +1,9 @@
 use std::fs::File;
-use std::io::{self, BufRead, BufReader, Write};
+use std::io::{self, BufRead, BufReader, IsTerminal, Write};
 use std::path::PathBuf;
 
 use clap::Parser;
+use indicatif::{ProgressBar, ProgressStyle};
 use tracing::{Level, debug, info};
 use tracing_subscriber::FmtSubscriber;
 
@@ -15,6 +16,7 @@ const ONE_YEAR_SECS: u64 = 31_536_000;
 #[command(name = "cardio")]
 #[command(about = "HSTS (HTTP Strict Transport Security) checker for bulk URL validation")]
 #[command(version)]
+#[allow(clippy::struct_excessive_bools)]
 struct Cli {
     /// Path to file containing URLs (one per line), or "-" for stdin
     file: PathBuf,
@@ -58,6 +60,10 @@ struct Cli {
     /// Print summary statistics after completion
     #[arg(long)]
     summary: bool,
+
+    /// Suppress progress bar output
+    #[arg(short, long)]
+    quiet: bool,
 }
 
 fn read_urls(path: &PathBuf) -> Result<Vec<String>> {
@@ -101,6 +107,7 @@ fn filter_results(results: Vec<HstsResult>, cli: &Cli) -> Vec<HstsResult> {
 }
 
 #[tokio::main]
+#[allow(clippy::too_many_lines)]
 async fn main() -> Result<()> {
     let cli = Cli::parse();
 
@@ -141,26 +148,54 @@ async fn main() -> Result<()> {
         "Starting HSTS checks"
     );
 
-    if let Some(rate) = cli.rate_limit {
-        eprintln!(
-            "Checking {} URLs with concurrency {}, rate limit {:.1} req/sec...",
-            urls.len(),
-            cli.concurrency,
-            rate
-        );
-    } else {
-        eprintln!(
-            "Checking {} URLs with concurrency {}...",
-            urls.len(),
-            cli.concurrency
-        );
-    }
+    // Determine if we should show the progress bar
+    // Show it if: not quiet, stderr is a terminal, and output is not to stdout (or is to a file)
+    let show_progress = !cli.quiet && std::io::stderr().is_terminal();
 
     // Create checker and run checks
     let checker = HstsChecker::new(cli.timeout).expect("Failed to create HTTP client");
-    let results = checker
-        .check_urls_with_rate_limit(urls, cli.concurrency, cli.rate_limit)
-        .await;
+    let url_count = urls.len();
+
+    let results = if show_progress {
+        let pb = ProgressBar::new(url_count as u64);
+        pb.set_style(
+            ProgressStyle::default_bar()
+                .template("{spinner:.green} [{elapsed_precise}] [{bar:40.cyan/blue}] {pos}/{len} ({per_sec}, ETA: {eta})")
+                .expect("Invalid progress bar template")
+                .progress_chars("=>-"),
+        );
+
+        if let Some(rate) = cli.rate_limit {
+            pb.set_message(format!("rate limit: {rate:.1} req/sec"));
+        }
+
+        let results = checker
+            .check_urls_with_progress(urls, cli.concurrency, cli.rate_limit, |_| {
+                pb.inc(1);
+            })
+            .await;
+
+        pb.finish_with_message("done");
+        results
+    } else {
+        if !cli.quiet {
+            if let Some(rate) = cli.rate_limit {
+                eprintln!(
+                    "Checking {} URLs with concurrency {}, rate limit {:.1} req/sec...",
+                    url_count, cli.concurrency, rate
+                );
+            } else {
+                eprintln!(
+                    "Checking {} URLs with concurrency {}...",
+                    url_count, cli.concurrency
+                );
+            }
+        }
+
+        checker
+            .check_urls_with_rate_limit(urls, cli.concurrency, cli.rate_limit)
+            .await
+    };
 
     let total_count = results.len();
     let hsts_count = results.iter().filter(|r| r.has_hsts).count();
