@@ -1,3 +1,7 @@
+//! HSTS checking functionality.
+//!
+//! This module provides the core functionality for checking URLs for HSTS headers.
+
 use std::time::Duration;
 
 use futures::stream::{self, StreamExt};
@@ -9,13 +13,46 @@ use crate::parser::HstsPolicy;
 
 const HSTS_HEADER: &str = "strict-transport-security";
 
+/// The result of checking a single URL for HSTS.
+///
+/// Contains information about whether HSTS is enabled, the parsed policy
+/// details, and any errors that occurred during the check.
+///
+/// # Examples
+///
+/// ```no_run
+/// use cardio::HstsChecker;
+///
+/// #[tokio::main]
+/// async fn main() {
+///     let checker = HstsChecker::new(10).unwrap();
+///     let result = checker.check_url("https://example.com").await;
+///
+///     if result.has_hsts {
+///         println!("HSTS enabled with max-age: {:?}", result.policy.max_age);
+///     } else if let Some(error) = &result.error {
+///         println!("Check failed: {}", error);
+///     } else {
+///         println!("No HSTS header present");
+///     }
+/// }
+/// ```
 #[derive(Debug, Clone, Serialize)]
 pub struct HstsResult {
+    /// The URL that was checked (normalized to include scheme).
     pub url: String,
+
+    /// Whether the URL has a valid HSTS header.
     pub has_hsts: bool,
+
+    /// The parsed HSTS policy details.
     #[serde(flatten)]
     pub policy: HstsPolicy,
+
+    /// The raw HSTS header value, if present.
     pub raw_header: Option<String>,
+
+    /// Error message if the check failed.
     pub error: Option<String>,
 }
 
@@ -52,13 +89,54 @@ impl HstsResult {
     }
 }
 
+/// An HTTP client for checking HSTS headers on URLs.
+///
+/// `HstsChecker` provides methods for checking single URLs or batches of URLs
+/// concurrently. It handles URL normalization, follows redirects, and extracts
+/// HSTS policy information.
+///
+/// # Examples
+///
+/// ```no_run
+/// use cardio::HstsChecker;
+///
+/// #[tokio::main]
+/// async fn main() {
+///     let checker = HstsChecker::new(10).expect("Failed to create checker");
+///
+///     // Check a single URL
+///     let result = checker.check_url("example.com").await;
+///     println!("{}: {}", result.url, result.has_hsts);
+///
+///     // Check multiple URLs concurrently
+///     let urls = vec!["google.com".to_string(), "github.com".to_string()];
+///     let results = checker.check_urls(urls, 5).await;
+/// }
+/// ```
 pub struct HstsChecker {
     client: Client,
 }
 
 impl HstsChecker {
+    /// Creates a new `HstsChecker` with the specified request timeout.
+    ///
+    /// The checker will follow up to 10 redirects and use TLS for HTTPS connections.
+    ///
+    /// # Arguments
+    ///
+    /// * `timeout_secs` - Request timeout in seconds
+    ///
     /// # Errors
+    ///
     /// Returns an error if the HTTP client cannot be built.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cardio::HstsChecker;
+    ///
+    /// let checker = HstsChecker::new(30).expect("Failed to create checker");
+    /// ```
     pub fn new(timeout_secs: u64) -> Result<Self, reqwest::Error> {
         let client = Client::builder()
             .timeout(Duration::from_secs(timeout_secs))
@@ -68,7 +146,34 @@ impl HstsChecker {
         Ok(Self { client })
     }
 
-    /// Check a single URL for HSTS header.
+    /// Checks a single URL for an HSTS header.
+    ///
+    /// URLs without a scheme will have `https://` prepended automatically.
+    /// The method follows redirects and extracts the HSTS header from the final response.
+    ///
+    /// # Arguments
+    ///
+    /// * `url` - The URL to check (scheme optional)
+    ///
+    /// # Returns
+    ///
+    /// An [`HstsResult`] containing the check results, including whether HSTS
+    /// is enabled and the parsed policy details.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use cardio::HstsChecker;
+    ///
+    /// #[tokio::main]
+    /// async fn main() {
+    ///     let checker = HstsChecker::new(10).unwrap();
+    ///
+    ///     // These are equivalent
+    ///     let result1 = checker.check_url("example.com").await;
+    ///     let result2 = checker.check_url("https://example.com").await;
+    /// }
+    /// ```
     #[instrument(skip(self), fields(url = %url))]
     pub async fn check_url(&self, url: &str) -> HstsResult {
         let url = normalize_url(url);
@@ -99,16 +204,78 @@ impl HstsChecker {
         }
     }
 
-    /// Check multiple URLs concurrently.
+    /// Checks multiple URLs concurrently.
+    ///
+    /// This is a convenience method that calls [`check_urls_with_rate_limit`](Self::check_urls_with_rate_limit)
+    /// with no rate limit.
+    ///
+    /// # Arguments
+    ///
+    /// * `urls` - Vector of URLs to check
+    /// * `concurrency` - Maximum number of concurrent requests
+    ///
+    /// # Returns
+    ///
+    /// A vector of [`HstsResult`]s. Note that results may not be in the same
+    /// order as the input URLs due to concurrent execution.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use cardio::HstsChecker;
+    ///
+    /// #[tokio::main]
+    /// async fn main() {
+    ///     let checker = HstsChecker::new(10).unwrap();
+    ///     let urls = vec![
+    ///         "google.com".to_string(),
+    ///         "github.com".to_string(),
+    ///         "rust-lang.org".to_string(),
+    ///     ];
+    ///
+    ///     // Check up to 10 URLs at a time
+    ///     let results = checker.check_urls(urls, 10).await;
+    ///     println!("Checked {} URLs", results.len());
+    /// }
+    /// ```
     pub async fn check_urls(&self, urls: Vec<String>, concurrency: usize) -> Vec<HstsResult> {
         self.check_urls_with_rate_limit(urls, concurrency, None)
             .await
     }
 
-    /// Check multiple URLs concurrently with optional rate limiting.
+    /// Checks multiple URLs concurrently with optional rate limiting.
     ///
-    /// Rate limit is specified in requests per second. When set, requests are
-    /// paced to not exceed this rate regardless of concurrency setting.
+    /// When rate limiting is enabled, requests are staggered to not exceed
+    /// the specified rate, regardless of the concurrency setting. This is
+    /// useful for avoiding being blocked by rate-limiting servers.
+    ///
+    /// # Arguments
+    ///
+    /// * `urls` - Vector of URLs to check
+    /// * `concurrency` - Maximum number of concurrent requests
+    /// * `rate_limit` - Optional maximum requests per second (e.g., `Some(10.0)` for 10 req/sec)
+    ///
+    /// # Returns
+    ///
+    /// A vector of [`HstsResult`]s. Note that results may not be in the same
+    /// order as the input URLs due to concurrent execution.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use cardio::HstsChecker;
+    ///
+    /// #[tokio::main]
+    /// async fn main() {
+    ///     let checker = HstsChecker::new(10).unwrap();
+    ///     let urls = vec!["example.com".to_string(); 100];
+    ///
+    ///     // Check with rate limit of 5 requests per second
+    ///     let results = checker
+    ///         .check_urls_with_rate_limit(urls, 10, Some(5.0))
+    ///         .await;
+    /// }
+    /// ```
     pub async fn check_urls_with_rate_limit(
         &self,
         urls: Vec<String>,
