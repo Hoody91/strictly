@@ -1,0 +1,126 @@
+use std::time::Duration;
+
+use futures::stream::{self, StreamExt};
+use reqwest::Client;
+use serde::Serialize;
+
+use crate::parser::HstsPolicy;
+
+const HSTS_HEADER: &str = "strict-transport-security";
+
+#[derive(Debug, Clone, Serialize)]
+pub struct HstsResult {
+    pub url: String,
+    pub has_hsts: bool,
+    #[serde(flatten)]
+    pub policy: HstsPolicy,
+    pub raw_header: Option<String>,
+    pub error: Option<String>,
+}
+
+impl HstsResult {
+    fn success(url: String, raw_header: String) -> Self {
+        let policy = HstsPolicy::parse(&raw_header);
+        Self {
+            url,
+            has_hsts: true,
+            policy,
+            raw_header: Some(raw_header),
+            error: None,
+        }
+    }
+
+    fn no_hsts(url: String) -> Self {
+        Self {
+            url,
+            has_hsts: false,
+            policy: HstsPolicy::default(),
+            raw_header: None,
+            error: None,
+        }
+    }
+
+    fn error(url: String, error: String) -> Self {
+        Self {
+            url,
+            has_hsts: false,
+            policy: HstsPolicy::default(),
+            raw_header: None,
+            error: Some(error),
+        }
+    }
+}
+
+pub struct HstsChecker {
+    client: Client,
+}
+
+impl HstsChecker {
+    /// # Errors
+    /// Returns an error if the HTTP client cannot be built.
+    pub fn new(timeout_secs: u64) -> Result<Self, reqwest::Error> {
+        let client = Client::builder()
+            .timeout(Duration::from_secs(timeout_secs))
+            .redirect(reqwest::redirect::Policy::limited(10))
+            .build()?;
+
+        Ok(Self { client })
+    }
+
+    /// Check a single URL for HSTS header.
+    pub async fn check_url(&self, url: &str) -> HstsResult {
+        let url = normalize_url(url);
+
+        match self.client.get(&url).send().await {
+            Ok(response) => {
+                if let Some(header_value) = response.headers().get(HSTS_HEADER) {
+                    match header_value.to_str() {
+                        Ok(value) => HstsResult::success(url, value.to_string()),
+                        Err(_) => {
+                            HstsResult::error(url, "Invalid HSTS header encoding".to_string())
+                        }
+                    }
+                } else {
+                    HstsResult::no_hsts(url)
+                }
+            }
+            Err(e) => HstsResult::error(url, e.to_string()),
+        }
+    }
+
+    /// Check multiple URLs concurrently.
+    pub async fn check_urls(&self, urls: Vec<String>, concurrency: usize) -> Vec<HstsResult> {
+        stream::iter(urls)
+            .map(|url| async move { self.check_url(&url).await })
+            .buffer_unordered(concurrency)
+            .collect()
+            .await
+    }
+}
+
+/// Normalize URL to ensure it has a scheme.
+fn normalize_url(url: &str) -> String {
+    let url = url.trim();
+    if url.starts_with("http://") || url.starts_with("https://") {
+        url.to_string()
+    } else {
+        format!("https://{url}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalize_adds_https() {
+        assert_eq!(normalize_url("example.com"), "https://example.com");
+        assert_eq!(normalize_url("  example.com  "), "https://example.com");
+    }
+
+    #[test]
+    fn normalize_preserves_existing_scheme() {
+        assert_eq!(normalize_url("https://example.com"), "https://example.com");
+        assert_eq!(normalize_url("http://example.com"), "http://example.com");
+    }
+}

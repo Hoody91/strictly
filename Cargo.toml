@@ -1,0 +1,23 @@
+[package]
+name = "cardio"
+version = "0.1.0"
+edition = "2024"
+description = "HSTS (HTTP Strict Transport Security) checker for bulk URL validation"
+license = "MIT"
+
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy] # come at me, clippy
+pedantic      = { level = "deny", priority = -1 }
+nursery       = { level = "deny", priority = -1 }
+
+[dependencies]
+reqwest = { version = "0.12", features = ["rustls-tls"], default-features = false }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs"] }
+clap = { version = "4", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+csv = "1"
+futures = "0.3"
