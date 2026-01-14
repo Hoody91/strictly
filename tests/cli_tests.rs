@@ -246,5 +246,96 @@ fn test_help_shows_new_options() {
         .stdout(predicate::str::contains("--only-missing"))
         .stdout(predicate::str::contains("--only-insecure"))
         .stdout(predicate::str::contains("--min-max-age"))
+        .stdout(predicate::str::contains("--rate-limit"))
+        .stdout(predicate::str::contains("--summary"))
         .stdout(predicate::str::contains("stdin"));
+}
+
+#[tokio::test]
+async fn test_summary_flag() {
+    let mock_server = MockServer::start().await;
+
+    // URL with HSTS including preload and subdomains
+    Mock::given(method("GET"))
+        .and(path("/secure"))
+        .respond_with(ResponseTemplate::new(200).insert_header(
+            "strict-transport-security",
+            "max-age=31536000; includeSubDomains; preload",
+        ))
+        .mount(&mock_server)
+        .await;
+
+    // URL without HSTS
+    Mock::given(method("GET"))
+        .and(path("/insecure"))
+        .respond_with(ResponseTemplate::new(200))
+        .mount(&mock_server)
+        .await;
+
+    let input = format!(
+        "{}/secure\n{}/insecure\n",
+        mock_server.uri(),
+        mock_server.uri()
+    );
+
+    cardio_cmd()
+        .arg("-")
+        .arg("--summary")
+        .write_stdin(input)
+        .assert()
+        .success()
+        .stderr(predicate::str::contains("Summary:"))
+        .stderr(predicate::str::contains("Total URLs checked: 2"))
+        .stderr(predicate::str::contains("With HSTS:          1"))
+        .stderr(predicate::str::contains("Missing HSTS:       1"))
+        .stderr(predicate::str::contains("With includeSubDomains: 1"))
+        .stderr(predicate::str::contains("With preload:           1"));
+}
+
+#[tokio::test]
+async fn test_rate_limit_flag() {
+    let mock_server = MockServer::start().await;
+
+    Mock::given(method("GET"))
+        .and(path("/"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("strict-transport-security", "max-age=31536000"),
+        )
+        .mount(&mock_server)
+        .await;
+
+    // Test that rate limit flag is accepted and mentioned in output
+    cardio_cmd()
+        .arg("-")
+        .arg("--rate-limit")
+        .arg("100")
+        .write_stdin(format!("{}\n", mock_server.uri()))
+        .assert()
+        .success()
+        .stderr(predicate::str::contains("rate limit 100.0 req/sec"));
+}
+
+#[tokio::test]
+async fn test_rate_limit_short_flag() {
+    let mock_server = MockServer::start().await;
+
+    Mock::given(method("GET"))
+        .and(path("/"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("strict-transport-security", "max-age=31536000"),
+        )
+        .mount(&mock_server)
+        .await;
+
+    // Test short flag -r
+    cardio_cmd()
+        .arg("-")
+        .arg("-r")
+        .arg("50")
+        .write_stdin(format!("{}\n", mock_server.uri()))
+        .assert()
+        .success()
+        .stderr(predicate::str::contains("rate limit 50.0 req/sec"));
 }

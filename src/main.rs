@@ -50,6 +50,14 @@ struct Cli {
     /// Minimum max-age in seconds to be considered secure (default: 1 year)
     #[arg(long, default_value_t = ONE_YEAR_SECS)]
     min_max_age: u64,
+
+    /// Rate limit requests per second (e.g., 10.0 for 10 req/sec)
+    #[arg(short = 'r', long)]
+    rate_limit: Option<f64>,
+
+    /// Print summary statistics after completion
+    #[arg(long)]
+    summary: bool,
 }
 
 fn read_urls(path: &PathBuf) -> Result<Vec<String>> {
@@ -133,20 +141,41 @@ async fn main() -> Result<()> {
         "Starting HSTS checks"
     );
 
-    eprintln!(
-        "Checking {} URLs with concurrency {}...",
-        urls.len(),
-        cli.concurrency
-    );
+    if let Some(rate) = cli.rate_limit {
+        eprintln!(
+            "Checking {} URLs with concurrency {}, rate limit {:.1} req/sec...",
+            urls.len(),
+            cli.concurrency,
+            rate
+        );
+    } else {
+        eprintln!(
+            "Checking {} URLs with concurrency {}...",
+            urls.len(),
+            cli.concurrency
+        );
+    }
 
     // Create checker and run checks
     let checker = HstsChecker::new(cli.timeout).expect("Failed to create HTTP client");
-    let results = checker.check_urls(urls, cli.concurrency).await;
+    let results = checker
+        .check_urls_with_rate_limit(urls, cli.concurrency, cli.rate_limit)
+        .await;
 
+    let total_count = results.len();
     let hsts_count = results.iter().filter(|r| r.has_hsts).count();
     let error_count = results.iter().filter(|r| r.error.is_some()).count();
+    let preload_count = results
+        .iter()
+        .filter(|r| r.has_hsts && r.policy.preload)
+        .count();
+    let subdomains_count = results
+        .iter()
+        .filter(|r| r.has_hsts && r.policy.include_subdomains)
+        .count();
+
     info!(
-        total = results.len(),
+        total = total_count,
         with_hsts = hsts_count,
         errors = error_count,
         "HSTS checks completed"
@@ -174,6 +203,24 @@ async fn main() -> Result<()> {
     };
 
     write_results(&mut writer, &results, cli.format)?;
+
+    // Print summary if requested
+    if cli.summary {
+        let missing_count = total_count - hsts_count - error_count;
+        eprintln!();
+        eprintln!("Summary:");
+        eprintln!("  Total URLs checked: {total_count}");
+        eprintln!("  With HSTS:          {hsts_count}");
+        eprintln!("  Missing HSTS:       {missing_count}");
+        eprintln!("  Errors:             {error_count}");
+
+        if hsts_count > 0 {
+            eprintln!();
+            eprintln!("  HSTS Details:");
+            eprintln!("    With includeSubDomains: {subdomains_count}");
+            eprintln!("    With preload:           {preload_count}");
+        }
+    }
 
     Ok(())
 }

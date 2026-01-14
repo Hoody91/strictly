@@ -101,8 +101,33 @@ impl HstsChecker {
 
     /// Check multiple URLs concurrently.
     pub async fn check_urls(&self, urls: Vec<String>, concurrency: usize) -> Vec<HstsResult> {
-        stream::iter(urls)
-            .map(|url| async move { self.check_url(&url).await })
+        self.check_urls_with_rate_limit(urls, concurrency, None)
+            .await
+    }
+
+    /// Check multiple URLs concurrently with optional rate limiting.
+    ///
+    /// Rate limit is specified in requests per second. When set, requests are
+    /// paced to not exceed this rate regardless of concurrency setting.
+    pub async fn check_urls_with_rate_limit(
+        &self,
+        urls: Vec<String>,
+        concurrency: usize,
+        rate_limit: Option<f64>,
+    ) -> Vec<HstsResult> {
+        let delay = rate_limit.map(|rps| Duration::from_secs_f64(1.0 / rps));
+
+        stream::iter(urls.into_iter().enumerate())
+            .map(|(i, url)| async move {
+                if let Some(delay) = delay {
+                    // Stagger request starts based on rate limit
+                    // For very large lists, cap at u32::MAX iterations
+                    let multiplier = u32::try_from(i).unwrap_or(u32::MAX);
+                    let wait = delay.saturating_mul(multiplier);
+                    tokio::time::sleep(wait).await;
+                }
+                self.check_url(&url).await
+            })
             .buffer_unordered(concurrency)
             .collect()
             .await
