@@ -17,7 +17,7 @@ use serde::Serialize;
 /// # Examples
 ///
 /// ```
-/// use cardio::HstsPolicy;
+/// use strictly::HstsPolicy;
 ///
 /// // Parse a typical HSTS header
 /// let policy = HstsPolicy::parse("max-age=31536000; includeSubDomains; preload");
@@ -72,7 +72,7 @@ impl HstsPolicy {
     /// # Examples
     ///
     /// ```
-    /// use cardio::HstsPolicy;
+    /// use strictly::HstsPolicy;
     ///
     /// // Standard header
     /// let policy = HstsPolicy::parse("max-age=31536000; includeSubDomains");

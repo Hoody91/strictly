@@ -7,13 +7,13 @@ use indicatif::{ProgressBar, ProgressStyle};
 use tracing::{Level, debug, info};
 use tracing_subscriber::FmtSubscriber;
 
-use cardio::{HstsChecker, HstsResult, OutputFormat, Result, write_results};
+use strictly::{HstsChecker, HstsResult, OutputFormat, Result, write_results};
 
 /// One year in seconds - commonly recommended minimum for HSTS max-age
 const ONE_YEAR_SECS: u64 = 31_536_000;
 
 #[derive(Parser)]
-#[command(name = "cardio")]
+#[command(name = "strictly")]
 #[command(about = "HSTS (HTTP Strict Transport Security) checker for bulk URL validation")]
 #[command(version)]
 #[allow(clippy::struct_excessive_bools)]

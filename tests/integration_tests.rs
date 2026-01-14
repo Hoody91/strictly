@@ -1,7 +1,7 @@
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use cardio::HstsChecker;
+use strictly::HstsChecker;
 
 #[tokio::test]
 async fn test_detects_hsts_header() {

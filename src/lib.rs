@@ -1,8 +1,8 @@
-//! # Cardio
+//! # Strictly
 //!
 //! A fast, concurrent HTTP Strict Transport Security (HSTS) checker library for bulk URL validation.
 //!
-//! Cardio allows you to check whether websites have properly configured HSTS headers,
+//! strictly allows you to check whether websites have properly configured HSTS headers,
 //! which help protect against man-in-the-middle attacks by ensuring browsers always
 //! use HTTPS connections.
 //!
@@ -16,7 +16,7 @@
 //! ## Quick Start
 //!
 //! ```no_run
-//! use cardio::{HstsChecker, HstsResult};
+//! use strictly::{HstsChecker, HstsResult};
 //!
 //! #[tokio::main]
 //! async fn main() {
@@ -45,7 +45,7 @@
 //! For large-scale checks, you can limit request rate to avoid being blocked:
 //!
 //! ```no_run
-//! use cardio::HstsChecker;
+//! use strictly::HstsChecker;
 //!
 //! #[tokio::main]
 //! async fn main() {
@@ -64,7 +64,7 @@
 //! Results can be formatted as text, JSON, or CSV:
 //!
 //! ```no_run
-//! use cardio::{HstsChecker, OutputFormat, write_results};
+//! use strictly::{HstsChecker, OutputFormat, write_results};
 //!
 //! #[tokio::main]
 //! async fn main() {
@@ -97,6 +97,6 @@ pub mod output;
 pub mod parser;
 
 pub use checker::{HstsChecker, HstsResult};
-pub use error::{CardioError, Result};
+pub use error::{Result, StrictlyError};
 pub use output::{OutputFormat, write_results};
 pub use parser::HstsPolicy;

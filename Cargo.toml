@@ -1,6 +1,7 @@
 [package]
-name = "cardio"
+name = "strictly"
 version = "0.1.0"
+authors = ["Riley Hood <riley.hood18@gmail.com>"]
 edition = "2024"
 description = "HSTS (HTTP Strict Transport Security) checker for bulk URL validation"
 license = "MIT"
@@ -8,9 +9,9 @@ license = "MIT"
 [lints.rust]
 unsafe_code = "deny"
 
-[lints.clippy] # come at me, clippy
-pedantic      = { level = "deny", priority = -1 }
-nursery       = { level = "deny", priority = -1 }
+[lints.clippy]
+pedantic = { level = "deny", priority = -1 }
+nursery  = { level = "deny", priority = -1 }
 
 [dependencies]
 reqwest = { version = "0.12", features = ["rustls-tls"], default-features = false }

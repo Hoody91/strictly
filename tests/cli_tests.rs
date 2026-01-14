@@ -7,8 +7,8 @@ use tempfile::NamedTempFile;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-fn cardio_cmd() -> Command {
-    cargo_bin_cmd!("cardio")
+fn strictly_cmd() -> Command {
+    cargo_bin_cmd!("strictly")
 }
 
 #[tokio::test]
@@ -24,7 +24,7 @@ async fn test_stdin_support() {
         .mount(&mock_server)
         .await;
 
-    cardio_cmd()
+    strictly_cmd()
         .arg("-")
         .write_stdin(format!("{}\n", mock_server.uri()))
         .assert()
@@ -60,7 +60,7 @@ async fn test_only_missing_filter() {
     );
 
     // Without filter - should show both
-    cardio_cmd()
+    strictly_cmd()
         .arg("-")
         .write_stdin(input.clone())
         .assert()
@@ -69,7 +69,7 @@ async fn test_only_missing_filter() {
         .stdout(predicate::str::contains("/insecure"));
 
     // With --only-missing - should only show insecure
-    cardio_cmd()
+    strictly_cmd()
         .arg("-")
         .arg("--only-missing")
         .write_stdin(input)
@@ -117,7 +117,7 @@ async fn test_only_insecure_filter() {
     );
 
     // With --only-insecure - should show weak and none, but not strong
-    cardio_cmd()
+    strictly_cmd()
         .arg("-")
         .arg("--only-insecure")
         .write_stdin(input)
@@ -154,7 +154,7 @@ async fn test_custom_min_max_age() {
 
     // With custom threshold of 1 week (604800 seconds)
     // Should only show /day as insecure
-    cardio_cmd()
+    strictly_cmd()
         .arg("-")
         .arg("--only-insecure")
         .arg("--min-max-age")
@@ -182,7 +182,7 @@ async fn test_file_input() {
     let mut temp_file = NamedTempFile::new().unwrap();
     writeln!(temp_file, "{}", mock_server.uri()).unwrap();
 
-    cardio_cmd()
+    strictly_cmd()
         .arg(temp_file.path())
         .assert()
         .success()
@@ -202,7 +202,7 @@ async fn test_json_output_format() {
         .mount(&mock_server)
         .await;
 
-    cardio_cmd()
+    strictly_cmd()
         .arg("-")
         .arg("--format")
         .arg("json")
@@ -227,7 +227,7 @@ async fn test_csv_output_format() {
         .mount(&mock_server)
         .await;
 
-    cardio_cmd()
+    strictly_cmd()
         .arg("-")
         .arg("--format")
         .arg("csv")
@@ -239,7 +239,7 @@ async fn test_csv_output_format() {
 
 #[test]
 fn test_help_shows_new_options() {
-    cardio_cmd()
+    strictly_cmd()
         .arg("--help")
         .assert()
         .success()
@@ -278,7 +278,7 @@ async fn test_summary_flag() {
         mock_server.uri()
     );
 
-    cardio_cmd()
+    strictly_cmd()
         .arg("-")
         .arg("--summary")
         .write_stdin(input)
@@ -306,7 +306,7 @@ async fn test_rate_limit_flag() {
         .await;
 
     // Test that rate limit flag is accepted and mentioned in output
-    cardio_cmd()
+    strictly_cmd()
         .arg("-")
         .arg("--rate-limit")
         .arg("100")
@@ -330,7 +330,7 @@ async fn test_rate_limit_short_flag() {
         .await;
 
     // Test short flag -r
-    cardio_cmd()
+    strictly_cmd()
         .arg("-")
         .arg("-r")
         .arg("50")
@@ -354,7 +354,7 @@ async fn test_quiet_flag() {
         .await;
 
     // With --quiet, stderr should be empty (no progress messages)
-    cardio_cmd()
+    strictly_cmd()
         .arg("-")
         .arg("--quiet")
         .write_stdin(format!("{}\n", mock_server.uri()))
@@ -377,7 +377,7 @@ async fn test_quiet_short_flag() {
         .await;
 
     // With -q, stderr should be empty
-    cardio_cmd()
+    strictly_cmd()
         .arg("-")
         .arg("-q")
         .write_stdin(format!("{}\n", mock_server.uri()))

@@ -1,4 +1,4 @@
-# cardio
+# Strictly
 
 A fast, concurrent HSTS (HTTP Strict Transport Security) checker for bulk URL validation.
 
@@ -8,12 +8,12 @@ A fast, concurrent HSTS (HTTP Strict Transport Security) checker for bulk URL va
 cargo build --release
 ```
 
-The binary will be at `target/release/cardio`.
+The binary will be at `target/release/strictly`.
 
 ## Usage
 
 ```
-cardio [OPTIONS] <FILE>
+strictly [OPTIONS] <FILE>
 
 Arguments:
   <FILE>  Path to file containing URLs (one per line)
@@ -43,19 +43,19 @@ Run checks with different output formats:
 
 ```bash
 # Text table (default)
-cardio urls.txt
+strictly urls.txt
 
 # JSON output
-cardio urls.txt -f json
+strictly urls.txt -f json
 
 # CSV output
-cardio urls.txt -f csv
+strictly urls.txt -f csv
 
 # Increase concurrency and reduce timeout
-cardio urls.txt -c 50 -t 5
+strictly urls.txt -c 50 -t 5
 
 # Save results to file
-cardio urls.txt -f json -o results.json
+strictly urls.txt -f json -o results.json
 ```
 
 ## Output
@@ -104,7 +104,7 @@ https://google.com,true,31536000,true,true,"max-age=31536000; includeSubDomains;
 ## Library Usage
 
 ```rust
-use cardio::{HstsChecker, HstsPolicy};
+use strictly::{HstsChecker, HstsPolicy};
 
 #[tokio::main]
 async fn main() {

@@ -21,7 +21,7 @@ const HSTS_HEADER: &str = "strict-transport-security";
 /// # Examples
 ///
 /// ```no_run
-/// use cardio::HstsChecker;
+/// use strictly::HstsChecker;
 ///
 /// #[tokio::main]
 /// async fn main() {
@@ -98,7 +98,7 @@ impl HstsResult {
 /// # Examples
 ///
 /// ```no_run
-/// use cardio::HstsChecker;
+/// use strictly::HstsChecker;
 ///
 /// #[tokio::main]
 /// async fn main() {
@@ -133,7 +133,7 @@ impl HstsChecker {
     /// # Examples
     ///
     /// ```
-    /// use cardio::HstsChecker;
+    /// use strictly::HstsChecker;
     ///
     /// let checker = HstsChecker::new(30).expect("Failed to create checker");
     /// ```
@@ -163,7 +163,7 @@ impl HstsChecker {
     /// # Examples
     ///
     /// ```no_run
-    /// use cardio::HstsChecker;
+    /// use strictly::HstsChecker;
     ///
     /// #[tokio::main]
     /// async fn main() {
@@ -222,7 +222,7 @@ impl HstsChecker {
     /// # Examples
     ///
     /// ```no_run
-    /// use cardio::HstsChecker;
+    /// use strictly::HstsChecker;
     ///
     /// #[tokio::main]
     /// async fn main() {
@@ -263,7 +263,7 @@ impl HstsChecker {
     /// # Examples
     ///
     /// ```no_run
-    /// use cardio::HstsChecker;
+    /// use strictly::HstsChecker;
     ///
     /// #[tokio::main]
     /// async fn main() {
@@ -302,7 +302,7 @@ impl HstsChecker {
     /// # Examples
     ///
     /// ```no_run
-    /// use cardio::HstsChecker;
+    /// use strictly::HstsChecker;
     ///
     /// #[tokio::main]
     /// async fn main() {

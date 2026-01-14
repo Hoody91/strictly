@@ -19,7 +19,7 @@ use crate::error::Result;
 /// # Examples
 ///
 /// ```
-/// use cardio::OutputFormat;
+/// use strictly::OutputFormat;
 ///
 /// let format = OutputFormat::Text;
 /// let format: OutputFormat = Default::default(); // Also Text
@@ -52,7 +52,7 @@ pub enum OutputFormat {
 /// # Examples
 ///
 /// ```
-/// use cardio::{HstsResult, HstsPolicy, OutputFormat, write_results};
+/// use strictly::{HstsResult, HstsPolicy, OutputFormat, write_results};
 ///
 /// let results = vec![]; // Your HstsResults here
 /// let mut output = Vec::new();

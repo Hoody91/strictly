@@ -1,11 +1,11 @@
-//! Error types for the cardio library.
+//! Error types for the strictly library.
 //!
 //! This module defines the error types that can occur during HSTS checking
 //! and result output operations.
 
 use thiserror::Error;
 
-/// Error type for cardio operations.
+/// Error type for strictly operations.
 ///
 /// This enum covers all errors that can occur during URL checking and
 /// result formatting. It implements [`std::error::Error`] and provides
@@ -14,7 +14,7 @@ use thiserror::Error;
 /// # Examples
 ///
 /// ```
-/// use cardio::{CardioError, Result};
+/// use strictly::{StrictlyError, Result};
 ///
 /// fn example() -> Result<()> {
 ///     // IO errors are automatically converted
@@ -23,7 +23,7 @@ use thiserror::Error;
 /// }
 /// ```
 #[derive(Error, Debug)]
-pub enum CardioError {
+pub enum StrictlyError {
     /// HTTP request failed (network error, timeout, TLS error, etc.).
     #[error("HTTP request failed: {0}")]
     Request(#[from] reqwest::Error),
@@ -45,8 +45,8 @@ pub enum CardioError {
     Json(#[from] serde_json::Error),
 }
 
-/// A `Result` type alias using [`CardioError`].
+/// A `Result` type alias using [`StrictlyError`].
 ///
 /// This is the standard result type returned by fallible operations
-/// in the cardio library.
-pub type Result<T> = std::result::Result<T, CardioError>;
+/// in the strictly library.
+pub type Result<T> = std::result::Result<T, StrictlyError>;
