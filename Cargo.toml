@@ -5,6 +5,10 @@ authors = ["Riley Hood <riley.hood18@gmail.com>"]
 edition = "2024"
 description = "HSTS (HTTP Strict Transport Security) checker for bulk URL validation"
 license = "MIT"
+rust-version = "1.88.0"
+
+[package.metadata]
+msrv = "1.88.0"
 
 [lints.rust]
 unsafe_code = "deny"

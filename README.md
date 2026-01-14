@@ -8,6 +8,8 @@ A fast, concurrent HSTS (HTTP Strict Transport Security) checker for bulk URL va
 cargo build --release
 ```
 
+*Compiler support: requires rustc 1.88+*
+
 The binary will be at `target/release/strictly`.
 
 ## Usage
